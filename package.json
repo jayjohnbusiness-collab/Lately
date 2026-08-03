@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Lately — iOS dating-app Feed screen, implemented from the Claude Design handoff.",
   "scripts": {
+    "start": "npm install --no-audit --no-fund --loglevel=error && vite --open",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview"

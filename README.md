@@ -13,12 +13,24 @@ and account settings. All of that is reproduced here.
 
 ## Running it
 
+One command — installs dependencies (first run only) and opens the app at
+http://localhost:5173:
+
 ```bash
-npm install
-npm run dev      # http://localhost:5173
-npm run build    # production build in dist/
-npm run preview  # serve the production build
+npm start
 ```
+
+Or use the launcher script (same thing): `./run.sh`
+
+Other scripts:
+
+```bash
+npm run dev      # dev server without auto-installing / auto-opening
+npm run build    # production build in dist/
+npm run preview  # serve the production build (http://localhost:4173)
+```
+
+Requires Node.js 18+.
 
 Fonts (Instrument Sans + JetBrains Mono) load from Google Fonts and fall back to
 the system UI / monospace stacks if they can't be fetched.
