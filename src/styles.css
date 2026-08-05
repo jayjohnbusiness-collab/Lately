@@ -1,0 +1,43 @@
+/* Lately — global reset + canvas background.
+   The design canvas (Lately - Feed.dc.html) sits on a #DEDFDA field. */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: #dedfda;
+  color: #16181a;
+  font-family: 'Instrument Sans', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+a {
+  color: #7a2e3b;
+  text-decoration: none;
+}
+a:hover {
+  color: #16181a;
+}
+
+textarea {
+  font-family: 'Instrument Sans', system-ui, sans-serif;
+}
+
+/* Hide scrollbars inside the phone frames, as in the original prototype. */
+[data-om-starter='ios-frame'] * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+[data-om-starter='ios-frame'] *::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
