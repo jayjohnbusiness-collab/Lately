@@ -24,13 +24,13 @@ const INITIAL = {
   tab: 'Feed',
   sheet: null,
   draft: '',
-  chips: { age: true, dist: true },
+  chips: {},
   discoverFilterOpen: false,
   msgDraft: '',
   msgs: INITIAL_MSGS,
   typing: false,
   profile: null,
-  paywall: false,
+  premiumSheet: null,
   previewOpen: false,
   previewAs: 'profile',
   editOpen: false,
@@ -86,20 +86,32 @@ export default function LatelyApp({ theme = 'light' }) {
   const prefsSummary = `${s.ageMin}–${s.ageMax} · ${s.distance} mi`;
   const answers = { a: s.editAnswers.a ?? DEFAULT_ANSWERS.a, b: s.editAnswers.b ?? DEFAULT_ANSWERS.b, c: s.editAnswers.c ?? DEFAULT_ANSWERS.c };
 
+  // Premium-gated Discover filters.
+  const PREMIUM_FILTERS = [
+    { id: 'verified', label: 'Verified profiles' },
+    { id: 'prompts', label: 'Has answered prompts' },
+    { id: 'values', label: 'Shares my values' },
+  ];
+  const ageNarrowed = s.ageMin > 18 || s.ageMax < 75;
+  const distNarrowed = s.distance < 100;
+  const activeFilterCount =
+    (ageNarrowed ? 1 : 0) +
+    (distNarrowed ? 1 : 0) +
+    ['kids', 'smoke', 'active', 'verified', 'prompts', 'values'].filter((c) => s.chips[c]).length;
   const discoverCount = (() => {
     let n = 148;
-    ['age', 'dist', 'kids', 'smoke', 'active'].forEach((c) => {
-      if (s.chips[c]) n = Math.round(n * 0.62);
-    });
+    for (let i = 0; i < activeFilterCount; i++) n = Math.round(n * 0.62);
     return `${n} people`;
   })();
 
   // ── handlers ──────────────────────────────────────────────────────
   const onTab = (tab) => set({ tab });
 
+  const openPremium = (reason) => set({ premiumSheet: reason, discoverFilterOpen: false });
+
   const onLike = (id, e) => {
     if (e) e.stopPropagation();
-    if (s.used >= LIKES_CAP) return set({ paywall: true });
+    if (!s.premium && s.used >= LIKES_CAP) return openPremium('likes-cap');
     set((p) => ({ liked: { ...p.liked, [id]: true }, used: p.used + 1 }));
   };
   const onComment = (id, e) => {
@@ -109,7 +121,7 @@ export default function LatelyApp({ theme = 'light' }) {
   const sendComment = () => {
     const id = s.sheet;
     if (!id) return;
-    if (s.used >= LIKES_CAP) return set({ sheet: null, draft: '', paywall: true });
+    if (!s.premium && s.used >= LIKES_CAP) return set({ sheet: null, draft: '', premiumSheet: 'likes-cap' });
     set((p) => ({ liked: { ...p.liked, [id]: true }, sheet: null, draft: '', used: p.used + 1 }));
   };
 
@@ -187,7 +199,7 @@ export default function LatelyApp({ theme = 'light' }) {
   const rowBtn = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 56, border: 0, borderBottom: `1px solid ${t.border}`, background: 'none', padding: 0, cursor: 'pointer', textAlign: 'left' };
   const rowLabel = { fontFamily: FONT, fontSize: 16, color: t.text };
   const rowValueMono = { fontFamily: MONO, fontSize: 11, letterSpacing: '0.06em', textTransform: 'uppercase', color: t.muted };
-  const sheetScrim = { position: 'absolute', inset: 0, background: t.scrim, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' };
+  const sheetScrim = { position: 'absolute', inset: 0, background: t.scrim, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', zIndex: 40 };
   const sheetBody = { background: t.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: '12px 20px 34px', display: 'flex', flexDirection: 'column', gap: 16 };
   const grabber = { width: 36, height: 4, borderRadius: 999, background: t.border, margin: '0 auto 4px' };
 
@@ -253,14 +265,38 @@ export default function LatelyApp({ theme = 'light' }) {
   // ══════════════════════════════════════════════════════════════════
   // TAB: DISCOVER
   // ══════════════════════════════════════════════════════════════════
-  const filterOpts = [
-    { id: 'age', label: s.chips.age ? 'Age · 24–34' : 'Age · any' },
-    { id: 'dist', label: s.chips.dist ? 'Distance · within 10 mi' : 'Distance · any' },
+  const fCheckbox = (on) => (
+    <span style={{ width: 22, height: 22, borderRadius: 6, flexShrink: 0, border: `1.5px solid ${on ? t.accent : t.border}`, background: on ? t.accent : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      {on && <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke={t.accentFg} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 7.5l3 3 6-6.5" /></svg>}
+    </span>
+  );
+  const fStep = (label, onClick) => (
+    <button onClick={onClick} style={{ width: 40, height: 40, border: `1px solid ${t.border}`, borderRadius: 9, background: 'none', fontSize: 18, color: t.text, cursor: 'pointer' }}>{label}</button>
+  );
+  const fToggleRow = (id, label) => (
+    <button key={id} onClick={() => set((p) => ({ chips: { ...p.chips, [id]: !p.chips[id] } }))} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 52, padding: '0 16px', border: 0, borderTop: `1px solid ${t.border}`, background: 'none', cursor: 'pointer', textAlign: 'left' }}>
+      <span style={{ fontFamily: FONT, fontSize: 16, color: t.text }}>{label}</span>
+      {fCheckbox(!!s.chips[id])}
+    </button>
+  );
+  const fPremiumRow = (id, label) => {
+    const locked = !s.premium;
+    return (
+      <button key={id} onClick={() => (locked ? openPremium('filter') : set((p) => ({ chips: { ...p.chips, [id]: !p.chips[id] } })))} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 52, padding: '0 16px', border: 0, borderTop: `1px solid ${t.border}`, background: 'none', cursor: 'pointer', textAlign: 'left' }}>
+        <span style={{ fontFamily: FONT, fontSize: 16, color: locked ? t.muted : t.text }}>{label}</span>
+        {locked ? (
+          <svg width="15" height="16" viewBox="0 0 16 16" fill="none" stroke={t.muted} strokeWidth="1.5" strokeLinejoin="round"><rect x="3" y="7" width="10" height="7" rx="1.6" /><path d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7" /></svg>
+        ) : (
+          fCheckbox(!!s.chips[id])
+        )}
+      </button>
+    );
+  };
+  const BASIC_FILTERS = [
     { id: 'kids', label: 'Wants kids' },
     { id: 'smoke', label: 'Non-smoker' },
     { id: 'active', label: 'Active this week' },
   ];
-  const activeFilters = filterOpts.filter((f) => !!s.chips[f.id]).length;
   const renderDiscover = () => (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
       {/* Filters trigger */}
@@ -272,8 +308,8 @@ export default function LatelyApp({ theme = 'light' }) {
         >
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke={t.text} strokeWidth="1.5" strokeLinecap="round"><path d="M2 4h12M4 8h8M6 12h4" /></svg>
           <span style={{ flex: 1, textAlign: 'left' }}>Filters</span>
-          {activeFilters > 0 && (
-            <span style={{ fontFamily: MONO, fontSize: 11, fontWeight: 500, letterSpacing: '0.02em', color: t.accentFg, background: t.accent, borderRadius: 999, minWidth: 20, height: 20, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 6px' }}>{activeFilters}</span>
+          {activeFilterCount > 0 && (
+            <span style={{ fontFamily: MONO, fontSize: 11, fontWeight: 500, letterSpacing: '0.02em', color: t.accentFg, background: t.accent, borderRadius: 999, minWidth: 20, height: 20, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 6px' }}>{activeFilterCount}</span>
           )}
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke={t.muted} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ transform: s.discoverFilterOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.18s ease' }}><path d="M3 5l4 4 4-4" /></svg>
         </button>
@@ -283,29 +319,59 @@ export default function LatelyApp({ theme = 'light' }) {
       {s.discoverFilterOpen && (
         <>
           <div onClick={() => set({ discoverFilterOpen: false })} style={{ position: 'absolute', inset: 0, zIndex: 5 }} />
-          <div style={{ position: 'absolute', top: 62, left: 20, right: 20, zIndex: 7, background: t.card, border: `1px solid ${t.border}`, borderRadius: 14, boxShadow: t.dark ? '0 14px 34px rgba(0,0,0,0.55)' : '0 14px 34px rgba(22,24,26,0.16)', overflow: 'hidden' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px 10px' }}>
-              <span style={{ fontFamily: MONO, fontSize: 11, fontWeight: 500, letterSpacing: '0.08em', textTransform: 'uppercase', color: t.muted }}>Filters</span>
-              {activeFilters > 0 && (
-                <button onClick={() => set({ chips: {} })} style={{ border: 0, background: 'none', padding: 0, fontFamily: MONO, fontSize: 11, letterSpacing: '0.06em', textTransform: 'uppercase', color: t.accent, cursor: 'pointer' }}>Clear all</button>
-              )}
+          <div style={{ position: 'absolute', top: 62, left: 20, right: 20, zIndex: 7, background: t.card, border: `1px solid ${t.border}`, borderRadius: 14, boxShadow: t.dark ? '0 14px 34px rgba(0,0,0,0.55)' : '0 14px 34px rgba(22,24,26,0.16)', overflow: 'hidden', display: 'flex', flexDirection: 'column', maxHeight: 720 }}>
+            <div style={{ overflow: 'auto' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px 10px' }}>
+                <span style={{ fontFamily: MONO, fontSize: 11, fontWeight: 500, letterSpacing: '0.08em', textTransform: 'uppercase', color: t.muted }}>Filters</span>
+                {activeFilterCount > 0 && (
+                  <button onClick={() => set({ chips: {}, ageMin: 18, ageMax: 75, distance: 100 })} style={{ border: 0, background: 'none', padding: 0, fontFamily: MONO, fontSize: 11, letterSpacing: '0.06em', textTransform: 'uppercase', color: t.accent, cursor: 'pointer' }}>Clear all</button>
+                )}
+              </div>
+
+              {/* Age range — adjustable, minimum 18 */}
+              <div style={{ padding: '2px 16px 12px', borderTop: `1px solid ${t.border}` }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', padding: '12px 0 6px' }}>
+                  <span style={{ fontFamily: MONO, fontSize: 11, fontWeight: 500, letterSpacing: '0.08em', textTransform: 'uppercase', color: t.muted }}>Age range</span>
+                  <span style={{ fontFamily: MONO, fontSize: 13, color: t.text }}>{s.ageMin}–{s.ageMax}</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 46 }}>
+                  <span style={{ fontSize: 15, color: t.muted }}>Youngest</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {fStep('−', () => onStep('ageMin', -1))}
+                    <span style={{ minWidth: 34, textAlign: 'center', fontFamily: MONO, fontSize: 15, color: t.text }}>{s.ageMin}</span>
+                    {fStep('+', () => onStep('ageMin', 1))}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 46 }}>
+                  <span style={{ fontSize: 15, color: t.muted }}>Oldest</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {fStep('−', () => onStep('ageMax', -1))}
+                    <span style={{ minWidth: 34, textAlign: 'center', fontFamily: MONO, fontSize: 15, color: t.text }}>{s.ageMax}</span>
+                    {fStep('+', () => onStep('ageMax', 1))}
+                  </div>
+                </div>
+                <span style={{ fontFamily: MONO, fontSize: 10, letterSpacing: '0.04em', textTransform: 'uppercase', color: t.muted }}>Minimum age 18</span>
+              </div>
+
+              {/* Max distance */}
+              <div style={{ padding: '12px 16px 16px', borderTop: `1px solid ${t.border}` }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', paddingBottom: 6 }}>
+                  <span style={{ fontFamily: MONO, fontSize: 11, fontWeight: 500, letterSpacing: '0.08em', textTransform: 'uppercase', color: t.muted }}>Max distance</span>
+                  <span style={{ fontFamily: MONO, fontSize: 13, color: t.text }}>{distLabel}</span>
+                </div>
+                <input type="range" min="1" max="100" step="1" value={s.distance} onChange={(e) => set({ distance: Number(e.target.value) })} style={{ width: '100%', accentColor: t.accent, height: 36 }} />
+              </div>
+
+              {BASIC_FILTERS.map((f) => fToggleRow(f.id, f.label))}
+
+              {/* Premium-gated filters */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px 8px', borderTop: `1px solid ${t.border}` }}>
+                <span style={{ fontFamily: MONO, fontSize: 11, fontWeight: 500, letterSpacing: '0.08em', textTransform: 'uppercase', color: t.muted }}>Premium filters</span>
+                <span style={{ fontFamily: MONO, fontSize: 10, letterSpacing: '0.06em', textTransform: 'uppercase', color: t.accent }}>{s.premium ? 'unlocked' : 'premium'}</span>
+              </div>
+              {PREMIUM_FILTERS.map((f) => fPremiumRow(f.id, f.label))}
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              {filterOpts.map((f) => {
-                const on = !!s.chips[f.id];
-                return (
-                  <button key={f.id} onClick={() => set((p) => ({ chips: { ...p.chips, [f.id]: !p.chips[f.id] } }))} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 52, padding: '0 16px', border: 0, borderTop: `1px solid ${t.border}`, background: 'none', cursor: 'pointer', textAlign: 'left' }}>
-                    <span style={{ fontFamily: FONT, fontSize: 16, color: t.text }}>{f.label}</span>
-                    <span style={{ width: 22, height: 22, borderRadius: 6, flexShrink: 0, border: `1.5px solid ${on ? t.accent : t.border}`, background: on ? t.accent : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      {on && (
-                        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke={t.accentFg} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 7.5l3 3 6-6.5" /></svg>
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <button onClick={() => set({ discoverFilterOpen: false })} style={{ width: '100%', minHeight: 50, border: 0, borderTop: `1px solid ${t.border}`, background: 'none', fontFamily: FONT, fontSize: 15, fontWeight: 500, color: t.accent, cursor: 'pointer' }}>Show {discoverCount}</button>
+            <button onClick={() => set({ discoverFilterOpen: false })} style={{ width: '100%', minHeight: 50, border: 0, borderTop: `1px solid ${t.border}`, background: t.card, fontFamily: FONT, fontSize: 15, fontWeight: 500, color: t.accent, cursor: 'pointer', flexShrink: 0 }}>Show {discoverCount}</button>
           </div>
         </>
       )}
@@ -466,18 +532,34 @@ export default function LatelyApp({ theme = 'light' }) {
         </div>
       )}
 
-      <div style={{ position: 'relative', borderRadius: 12, border: `1px solid ${t.border}`, overflow: 'hidden' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, padding: 12 }}>
-          {[t.blurA, t.blurB, t.blurB, t.blurA].map((bg, i) => (
-            <div key={i} style={{ aspectRatio: '4/5', borderRadius: 8, background: bg, filter: 'blur(20px)' }} />
-          ))}
-        </div>
-        <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <span style={{ fontFamily: MONO, fontSize: 14, letterSpacing: '0.04em', color: t.text }}>+ {Math.max(TOTAL_LIKES - 1, 0)} more</span>
-        </div>
-      </div>
-
-      <button style={{ ...ghostBtn, height: 52, fontSize: 16, fontWeight: 500 }}>See everyone who likes you</button>
+      {s.premium ? (
+        <>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            {[t.blurA, t.blurB, t.blurB, t.blurA].map((bg, i) => (
+              <div key={i} style={{ aspectRatio: '4/5', borderRadius: 10, border: `1px solid ${t.border}`, background: bg, display: 'flex', alignItems: 'flex-end', padding: 12, boxSizing: 'border-box' }}>
+                <span style={{ fontSize: 15, fontWeight: 600, letterSpacing: '-0.01em', color: t.text }}>
+                  {['Rowan', 'Priya', 'Sasha', 'Noor'][i]} <span style={{ fontFamily: MONO, fontSize: 12, fontWeight: 400, color: t.muted }}>{['30 · 2 mi', '29 · 1 mi', '27 · 5 mi', '31 · 3 mi'][i]}</span>
+                </span>
+              </div>
+            ))}
+          </div>
+          <span style={{ fontFamily: MONO, fontSize: 11, letterSpacing: '0.06em', textTransform: 'uppercase', color: t.accent }}>Premium · everyone who likes you is visible</span>
+        </>
+      ) : (
+        <>
+          <div style={{ position: 'relative', borderRadius: 12, border: `1px solid ${t.border}`, overflow: 'hidden' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, padding: 12 }}>
+              {[t.blurA, t.blurB, t.blurB, t.blurA].map((bg, i) => (
+                <div key={i} style={{ aspectRatio: '4/5', borderRadius: 8, background: bg, filter: 'blur(20px)' }} />
+              ))}
+            </div>
+            <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <span style={{ fontFamily: MONO, fontSize: 14, letterSpacing: '0.04em', color: t.text }}>+ {Math.max(TOTAL_LIKES - 1, 0)} more</span>
+            </div>
+          </div>
+          <button onClick={() => openPremium('see-likers')} style={{ ...primaryBtn, height: 52, fontSize: 16 }}>See everyone who likes you</button>
+        </>
+      )}
     </div>
   );
 
@@ -588,7 +670,7 @@ export default function LatelyApp({ theme = 'light' }) {
         <div style={{ fontSize: 20, fontWeight: 600, letterSpacing: '-0.02em', color: t.text }}>Lately</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 5 }}>
-            <span style={{ fontFamily: MONO, fontSize: 12, letterSpacing: '0.02em', color: t.text }}>{likesLeft}</span>
+            <span style={{ fontFamily: MONO, fontSize: s.premium ? 14 : 12, letterSpacing: '0.02em', color: t.text }}>{s.premium ? '∞' : likesLeft}</span>
             <span style={{ fontFamily: MONO, fontSize: 10, letterSpacing: '0.06em', textTransform: 'uppercase', color: t.muted }}>likes left</span>
           </div>
           <button onClick={openChat} style={{ position: 'relative', width: 44, height: 44, border: 0, background: 'none', padding: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', marginRight: -10 }}>
@@ -655,32 +737,71 @@ function Overlays({ t, s, set, helpers, actions }) {
     );
   })();
 
-  // ── paywall sheet ────────────────────────────────────────────────
-  const paywall = s.paywall && (
-    <div style={sheetScrim}>
-      <div onClick={() => set({ paywall: false })} style={{ flex: 1 }} />
-      <div style={sheetBody}>
-        <div style={grabber} />
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <span style={{ fontFamily: MONO, fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase', color: t.accent }}>0 likes left</span>
-          <span style={{ fontSize: 24, fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1.25, color: t.text, textWrap: 'pretty' }}>That's your {LIKES_CAP} for today</span>
-          <span style={{ fontSize: 16, lineHeight: 1.45, color: t.muted, textWrap: 'pretty' }}>Your {LIKES_CAP} likes come back at midnight. Premium removes the limit.</span>
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {['Unlimited likes', 'See everyone who likes you'].map((line, i) => (
-            <div key={i} style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-              <span style={{ fontFamily: MONO, fontSize: 11, color: t.accent }}>{String(i + 1).padStart(2, '0')}</span>
-              <span style={{ fontSize: 16, color: t.text }}>{line}</span>
-            </div>
-          ))}
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <button style={{ ...primaryBtn, height: 52, fontSize: 16 }}>See Premium · from $8.33 / mo</button>
-          <button onClick={() => set({ paywall: false })} style={{ ...ghostBtn, height: 52, fontSize: 16 }}>Keep browsing</button>
+  // ── Premium sheet (subscription upsell) ──────────────────────────
+  // One sheet, several entry points: the daily like cap, a locked Discover
+  // filter, and "See everyone who likes you". Choosing a plan and tapping
+  // Start Premium flips the account to premium and unlocks the gated features.
+  const PREMIUM_PLANS = [
+    { id: 'year', title: '12 months', sub: '$8.33 / mo · best value', price: '$99.99', perMo: '$8.33' },
+    { id: 'quarter', title: '3 months', sub: '$16.66 / mo', price: '$49.99', perMo: '$16.66' },
+    { id: 'month', title: '1 month', sub: 'Cancel anytime', price: '$19.99', perMo: '$19.99' },
+  ];
+  const PREMIUM_BENEFITS = [
+    'Unlimited likes, every day',
+    'See everyone who likes you',
+    'Advanced filters in Discover',
+    'Rewind your last pass',
+    'Priority in the people you like',
+  ];
+  const premiumCopy = {
+    'likes-cap': { eyebrow: '0 likes left', title: `That's your ${LIKES_CAP} for today`, sub: `Your ${LIKES_CAP} likes come back at midnight — or go Premium and stop counting.` },
+    'see-likers': { eyebrow: `${TOTAL_LIKES} people like you`, title: 'See everyone who likes you', sub: 'Skip the guessing. Open your likes and match with them instantly.' },
+    filter: { eyebrow: 'Premium filter', title: 'Narrow it down with Premium', sub: 'Advanced filters show you exactly the people you want to meet.' },
+  };
+  const premiumSheet = s.premiumSheet && (() => {
+    const c = premiumCopy[s.premiumSheet] || { eyebrow: 'Lately Premium', title: 'Go Premium', sub: 'More likes, more control.' };
+    const perMo = (PREMIUM_PLANS.find((p) => p.id === s.plan) || PREMIUM_PLANS[0]).perMo;
+    return (
+      <div style={sheetScrim}>
+        <div onClick={() => set({ premiumSheet: null })} style={{ flex: 1 }} />
+        <div style={{ ...sheetBody, gap: 16, maxHeight: '90%', overflow: 'auto' }}>
+          <div style={grabber} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span style={{ fontFamily: MONO, fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase', color: t.accent }}>{c.eyebrow}</span>
+            <span style={{ fontSize: 24, fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1.25, color: t.text, textWrap: 'pretty' }}>{c.title}</span>
+            <span style={{ fontSize: 16, lineHeight: 1.45, color: t.muted, textWrap: 'pretty' }}>{c.sub}</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {PREMIUM_BENEFITS.map((line, i) => (
+              <div key={i} style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+                <span style={{ fontFamily: MONO, fontSize: 11, color: t.accent }}>{String(i + 1).padStart(2, '0')}</span>
+                <span style={{ fontSize: 16, color: t.text }}>{line}</span>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {PREMIUM_PLANS.map((p) => {
+              const on = s.plan === p.id;
+              return (
+                <button key={p.id} onClick={() => set({ plan: p.id })} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 62, padding: '12px 16px', border: `1px solid ${pill(t, on).borderColor}`, borderRadius: 10, background: pill(t, on).background, cursor: 'pointer', textAlign: 'left' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    <span style={{ fontFamily: FONT, fontSize: 16, fontWeight: 500, color: t.text }}>{p.title}</span>
+                    <span style={{ fontFamily: MONO, fontSize: 11, letterSpacing: '0.06em', textTransform: 'uppercase', color: t.muted }}>{p.sub}</span>
+                  </div>
+                  <span style={{ fontFamily: MONO, fontSize: 14, color: t.text }}>{p.price}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <button onClick={() => set({ premium: true, premiumSheet: null })} style={{ ...primaryBtn, height: 52, fontSize: 16 }}>Start Premium · {perMo} / mo</button>
+            <button onClick={() => set({ premiumSheet: null })} style={{ ...ghostBtn, height: 52, fontSize: 16 }}>Not now</button>
+          </div>
+          <span style={{ fontSize: 13, lineHeight: 1.45, color: t.muted, textWrap: 'pretty' }}>Billed to your Apple ID. Renews unless cancelled at least 24 hours before the period ends.</span>
         </div>
       </div>
-    </div>
-  );
+    );
+  })();
 
   // ── chat result banner (Feed only) ───────────────────────────────
   const chatResult = s.chatResult && s.tab === 'Feed' && (
@@ -1269,7 +1390,7 @@ function Overlays({ t, s, set, helpers, actions }) {
       {convo}
       {profileDetail}
       {chatResult}
-      {paywall}
+      {premiumSheet}
       {commentSheet}
     </>
   );
