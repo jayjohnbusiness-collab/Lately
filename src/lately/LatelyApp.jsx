@@ -25,6 +25,7 @@ const INITIAL = {
   sheet: null,
   draft: '',
   chips: { age: true, dist: true },
+  discoverFilterOpen: false,
   msgDraft: '',
   msgs: INITIAL_MSGS,
   typing: false,
@@ -252,22 +253,63 @@ export default function LatelyApp({ theme = 'light' }) {
   // ══════════════════════════════════════════════════════════════════
   // TAB: DISCOVER
   // ══════════════════════════════════════════════════════════════════
-  const discoverChips = [
-    { id: 'age', label: s.chips.age ? '24 – 34' : 'Any age' },
-    { id: 'dist', label: s.chips.dist ? 'Within 10 mi' : 'Any distance' },
+  const filterOpts = [
+    { id: 'age', label: s.chips.age ? 'Age · 24–34' : 'Age · any' },
+    { id: 'dist', label: s.chips.dist ? 'Distance · within 10 mi' : 'Distance · any' },
     { id: 'kids', label: 'Wants kids' },
     { id: 'smoke', label: 'Non-smoker' },
     { id: 'active', label: 'Active this week' },
   ];
+  const activeFilters = filterOpts.filter((f) => !!s.chips[f.id]).length;
   const renderDiscover = () => (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      <div style={{ padding: '4px 20px 14px', display: 'flex', gap: 8, overflowX: 'auto', flexShrink: 0, borderBottom: `1px solid ${t.border}` }}>
-        {discoverChips.map((c) => (
-          <button key={c.id} onClick={() => set((p) => ({ chips: { ...p.chips, [c.id]: !p.chips[c.id] } }))} style={chipBtn(!!s.chips[c.id])}>
-            {c.label}
-          </button>
-        ))}
+    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
+      {/* Filters trigger */}
+      <div style={{ padding: '4px 20px 14px', flexShrink: 0, borderBottom: `1px solid ${t.border}`, position: 'relative', zIndex: 6 }}>
+        <button
+          onClick={() => set((p) => ({ discoverFilterOpen: !p.discoverFilterOpen }))}
+          aria-expanded={s.discoverFilterOpen}
+          style={{ width: '100%', minHeight: 44, padding: '0 14px', display: 'flex', alignItems: 'center', gap: 10, border: `1px solid ${s.discoverFilterOpen ? t.accent : t.border}`, borderRadius: 10, background: t.card, fontFamily: FONT, fontSize: 15, color: t.text, cursor: 'pointer' }}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke={t.text} strokeWidth="1.5" strokeLinecap="round"><path d="M2 4h12M4 8h8M6 12h4" /></svg>
+          <span style={{ flex: 1, textAlign: 'left' }}>Filters</span>
+          {activeFilters > 0 && (
+            <span style={{ fontFamily: MONO, fontSize: 11, fontWeight: 500, letterSpacing: '0.02em', color: t.accentFg, background: t.accent, borderRadius: 999, minWidth: 20, height: 20, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 6px' }}>{activeFilters}</span>
+          )}
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke={t.muted} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ transform: s.discoverFilterOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.18s ease' }}><path d="M3 5l4 4 4-4" /></svg>
+        </button>
       </div>
+
+      {/* Filters dropdown */}
+      {s.discoverFilterOpen && (
+        <>
+          <div onClick={() => set({ discoverFilterOpen: false })} style={{ position: 'absolute', inset: 0, zIndex: 5 }} />
+          <div style={{ position: 'absolute', top: 62, left: 20, right: 20, zIndex: 7, background: t.card, border: `1px solid ${t.border}`, borderRadius: 14, boxShadow: t.dark ? '0 14px 34px rgba(0,0,0,0.55)' : '0 14px 34px rgba(22,24,26,0.16)', overflow: 'hidden' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px 10px' }}>
+              <span style={{ fontFamily: MONO, fontSize: 11, fontWeight: 500, letterSpacing: '0.08em', textTransform: 'uppercase', color: t.muted }}>Filters</span>
+              {activeFilters > 0 && (
+                <button onClick={() => set({ chips: {} })} style={{ border: 0, background: 'none', padding: 0, fontFamily: MONO, fontSize: 11, letterSpacing: '0.06em', textTransform: 'uppercase', color: t.accent, cursor: 'pointer' }}>Clear all</button>
+              )}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              {filterOpts.map((f) => {
+                const on = !!s.chips[f.id];
+                return (
+                  <button key={f.id} onClick={() => set((p) => ({ chips: { ...p.chips, [f.id]: !p.chips[f.id] } }))} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 52, padding: '0 16px', border: 0, borderTop: `1px solid ${t.border}`, background: 'none', cursor: 'pointer', textAlign: 'left' }}>
+                    <span style={{ fontFamily: FONT, fontSize: 16, color: t.text }}>{f.label}</span>
+                    <span style={{ width: 22, height: 22, borderRadius: 6, flexShrink: 0, border: `1.5px solid ${on ? t.accent : t.border}`, background: on ? t.accent : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      {on && (
+                        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke={t.accentFg} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 7.5l3 3 6-6.5" /></svg>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <button onClick={() => set({ discoverFilterOpen: false })} style={{ width: '100%', minHeight: 50, border: 0, borderTop: `1px solid ${t.border}`, background: 'none', fontFamily: FONT, fontSize: 15, fontWeight: 500, color: t.accent, cursor: 'pointer' }}>Show {discoverCount}</button>
+          </div>
+        </>
+      )}
+
       <div style={{ flex: 1, overflow: 'auto', padding: '16px 20px 120px' }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', paddingBottom: 14 }}>
           <span style={{ fontSize: 20, fontWeight: 600, letterSpacing: '-0.02em', color: t.text }}>Browse</span>
